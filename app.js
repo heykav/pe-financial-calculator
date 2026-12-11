@@ -51,6 +51,7 @@ const workspaceData = {
   description: 'Use a few illustrative peer examples to ask whether the purchase price looks high or low.',
   html: `<div class="workspace-help"><strong>Beginner tip</strong><span>Compare EV / EBITDA first. It tells you how many years of current profit the purchase price represents. These rows are examples, not live market data.</span></div><div class="comps-toolbar"><input id="compsFilter" placeholder="⌕ Filter illustrative companies" aria-label="Filter companies" /><span class="gold mono">ILLUSTRATIVE · NOT MARKET DATA</span></div><div class="comp-table"><div class="comp-head"><span>Company</span><span>EV</span><span>EV / Revenue</span><span>EV / EBITDA</span><span>NTM growth</span></div>${[['Atlas peer A','$1,240','3.1x','11.8x','14.2%'],['Atlas peer B','$860','2.6x','9.4x','11.7%'],['Atlas peer C','$2,410','4.2x','13.1x','18.6%'],['Selected case','$425','2.1x','8.2x','12.0%']].map((r,i)=>`<div class="comp-row ${i===3?'selected-row':''}"><span ${i===3?'data-comp-name':''}>${r[0]}</span><b ${i===3?'data-comp-ev':''}>${r[1]}</b><b>${r[2]}</b><b ${i===3?'data-comp-multiple':''}>${r[3]}</b><b class="${i===3?'gold':''}" ${i===3?'data-comp-growth':''}>${r[4]}</b></div>`).join('')}</div><div class="sanity-card"><strong>Valuation sanity check</strong><span id="compsSanity">—</span><small>Illustrative peer median EV / EBITDA vs active-case entry multiple; not a market conclusion.</small></div>`
   },
+  compare: { title: 'Scenario compare', description: 'Base, downside and upside side by side, gross and net of fund terms.', html: '' },
   funddebt: { title: 'Net returns & debt stack', description: 'Turn the gross deal return into what the investor keeps, and model several loans at once.', html: '' },
   sensitivity: {
     title: 'Sensitivity lab',
@@ -109,6 +110,7 @@ function updateWorkspaceMetrics() {
   renderSurface();
   renderValueChart();
   renderFundDebt();
+  renderCompare();
 }
 
 function renderValueChart() {
@@ -169,6 +171,7 @@ function openWorkspace(view) {
     workspaceHtml = `<div class="workspace-help"><strong>Think of these as three stories</strong><span>Base is your expected plan. Downside shows what happens if the plan disappoints. Upside shows what happens if execution is stronger.</span></div><div class="assumption-list">${Object.entries(caseLabels).map(([key, label]) => `<button type="button" class="assumption-row ${key === activeCase ? 'active' : ''}" data-assumption-case="${escapeHtml(key)}"><span class="status-dot ${key === activeCase ? '' : 'muted-dot'}"></span><div><strong>${escapeHtml(label.name)} / linked case</strong><small>${escapeHtml(label.description)}</small></div><b>${key === activeCase ? 'ACTIVE' : 'LOAD'}</b></button>`).join('')}</div><button class="button primary" id="newCaseBtn">＋ Copy active case</button><p class="workspace-note">Cases are stored locally in this page only. Copy creates a browser-session case; there is no backend persistence.</p>`;
   }
   if (view === 'funddebt') workspaceHtml = fundDebtHtml();
+  if (view === 'compare') workspaceHtml = '<div class="workspace-help"><strong>Same deal, three stories</strong><span>Each column re-runs the full model for a saved case. Debt tranches and fund terms apply to every case. Deltas are versus the base case.</span></div><div class="workspace-actions"><button class="button mini" id="excelBtn2" type="button">Download Excel workbook</button></div><div id="compareOut"></div>';
   $('workspaceContent').innerHTML = workspaceHtml;
   updateWorkspaceMetrics();
   const filter = $('workspaceContent').querySelector('.comps-toolbar input');
@@ -595,10 +598,66 @@ function memoLines() {
   m.debtSchedule.forEach((r) => kv(`Year ${r.year}`, `opening ${money(r.openingDebt)}, interest ${money(r.interest)}, closing ${money(r.closingDebt)}, cash ${money(r.cash)}`));
   sec('Returns'); kv('Exit equity', `${money(m.exitEquity)} mm`); kv('Gross MOIC / IRR', `${mult(m.moic)} / ${pct(m.irr)}`);
   if (!n.error) { kv('Net MOIC / IRR to LP', `${mult(n.netMoic)} / ${pct(n.netIrr * 100)}`); kv('Fees / carry / tax', `${money(n.leakage.fees)} / ${money(n.leakage.carry)} / ${money(n.leakage.tax)} mm`); }
+  sec('Scenarios'); scenarioRows().forEach((r) => kv(caseLabels[r.key].name, r.error ? r.error : `gross ${mult(r.moic)} / ${pct(r.irr * 100)}${r.netIrr === null ? '' : `, net ${mult(r.netMoic)} / ${pct(r.netIrr * 100)}`}`));
   sec('Value creation'); kv('EBITDA growth', money(m.attribution.ebitdaGrowth)); kv('Multiple change', money(m.attribution.multiple)); kv('Net debt reduction', money(m.attribution.debtPaydown)); kv('Fees', money(m.attribution.fees));
   sec('Assumptions and limits');
   L.push({ text: `Pre-interest cash flow = ${FCF_CONVERSION * 100}% of EBITDA. Fund terms: ${fundState.feePct}% fee, ${fundState.carryPct}% carry, ${fundState.hurdle}% hurdle, ${fundState.catchUp ? 'full' : 'no'} catch-up, ${fundState.taxRate}% flat tax on LP gain. All figures are user assumptions and model outputs, not investment advice or market data. Formulas: docs/formulas.md.` });
   return L;
+}
+
+function fundOptions() {
+  return { feePct: Number(fundState.feePct) / 100, carryPct: Number(fundState.carryPct) / 100, hurdle: Number(fundState.hurdle) / 100, catchUp: !!fundState.catchUp, taxRate: Number(fundState.taxRate) / 100 };
+}
+
+function scenarioRows() {
+  saveCase();
+  const cases = {};
+  const bad = {};
+  Object.keys(caseLabels).forEach((key) => {
+    const c = caseState[key];
+    const { errors, input } = M.validateDeal({ ...c, exitMultiple: c.exitIn });
+    if (errors.length) { bad[key] = errors[0].message; return; }
+    if (currentModel?.input.tranches) input.tranches = currentModel.input.tranches;
+    cases[key] = input;
+  });
+  let rows = [];
+  try { rows = Object.keys(cases).length ? M.compareScenarios(cases, fundOptions()) : []; } catch (error) {
+    if (!(error instanceof M.ModelError)) throw error;
+    rows = M.compareScenarios(cases); // fund terms invalid: show gross only
+  }
+  Object.entries(bad).forEach(([key, error]) => rows.push({ key, error }));
+  return rows;
+}
+
+function renderCompare() {
+  const box = $('compareOut');
+  if (!box) return;
+  const rows = scenarioRows();
+  const metrics = [['Entry equity', (r) => money(r.entryEquity)], ['Entry multiple', (r) => mult(r.entryMultiple)], ['Exit equity', (r) => money(r.exitEquity)], ['Exit net debt', (r) => money(r.exitNetDebt)], ['Gross MOIC', (r) => mult(r.moic)], ['Gross IRR', (r) => pct(r.irr * 100)], ['IRR vs base', (r) => `${r.irrDelta >= 0 ? '+' : ''}${(r.irrDelta * 100).toFixed(1)} pts`], ['Net MOIC to LP', (r) => mult(r.netMoic)], ['Net IRR to LP', (r) => (r.netIrr === null ? '—' : pct(r.netIrr * 100))], ['Warnings', (r) => [r.wipedOut ? 'equity wiped out' : '', r.shortfall ? 'cash shortfall' : ''].filter(Boolean).join(', ') || 'none']];
+  box.innerHTML = `<div class="comp-table"><div class="comp-head"><span>USD mm</span>${rows.map((r) => `<b>${escapeHtml(caseLabels[r.key].name)}</b>`).join('')}</div>${metrics.map(([label, f]) => `<div class="comp-row"><span>${label}</span>${rows.map((r) => `<b>${r.error ? (label === 'Warnings' ? escapeHtml(r.error) : '—') : escapeHtml(f(r))}</b>`).join('')}</div>`).join('')}</div>`;
+}
+
+function downloadExcel() {
+  if (!currentModel) { showToast('Fix the highlighted inputs before exporting'); return; }
+  const m = currentModel;
+  const r4 = (x) => (Number.isFinite(x) ? Math.round(x * 1e4) / 1e4 : null);
+  const scen = scenarioRows();
+  const sheets = [
+    { name: 'Scenarios', rows: [['Case', 'Entry equity', 'Exit equity', 'Gross MOIC', 'Gross IRR', 'Net MOIC', 'Net IRR', 'Note']].concat(scen.map((r) => [caseLabels[r.key].name, r4(r.entryEquity), r4(r.exitEquity), r4(r.moic), r4(r.irr), r4(r.netMoic), r4(r.netIrr), r.error || ''])) },
+    { name: 'Inputs', rows: [['Input', 'Value'], ['Case', caseLabels[activeCase].name], ['Purchase EV (USD mm)', m.ev], ['EBITDA (USD mm)', m.ebitda], ['Entry debt (USD mm)', r4(m.entryDebt)], ['Interest %', m.interest], ['Hold (years)', m.hold], ['Exit multiple', m.exitMultiple], ['Cash conversion of EBITDA', FCF_CONVERSION], ['Management fee %', Number(fundState.feePct)], ['Carry %', Number(fundState.carryPct)], ['Hurdle %', Number(fundState.hurdle)], ['Tax on LP gain %', Number(fundState.taxRate)]].concat(m.input.growth.map((g, i) => [`Revenue growth Y${i + 1} %`, r4(g * 100)]), m.input.margin.map((g, i) => [`EBITDA margin Y${i + 1} %`, r4(g * 100)])) },
+    { name: 'Debt schedule', rows: [['Year', 'Opening debt', 'Interest', 'Cash available', 'Mandatory', 'Sweep', 'Drawn', 'Closing debt', 'Cash', 'Net debt']].concat(m.debtSchedule.map((r) => [r.year, r4(r.openingDebt), r4(r.interest), r4(r.cashAvailable), r4(r.mandatory), r4(r.sweep), r4(r.revolverDraw), r4(r.closingDebt), r4(r.cash), r4(r.netDebt)])) }
+  ];
+  if (m.debtSchedule[0].tranches) sheets.push({ name: 'Tranches', rows: [['Tranche', 'Year', 'Opening', 'Interest', 'Mandatory', 'Sweep', 'Closing']].concat(m.debtSchedule.flatMap((r) => r.tranches.map((t) => [t.name, r.year, r4(t.opening), r4(t.interest), r4(t.mandatory), r4(t.sweep), r4(t.closing)]))) });
+  const sens = generateSensitivity();
+  sheets.push({ name: 'Sensitivity IRR', rows: [['Exit multiple \\ EBITDA growth %'].concat(sens.growths)].concat(sens.multiples.map((mu, i) => [mu].concat(sens.values[i].map((v) => r4(v / 100))))) });
+  if (m.net && !m.net.error) sheets.push({ name: 'Gross to net', rows: [['Line', 'USD mm'], ['LP contributed', r4(m.net.contributed)], ['Management fees', r4(m.net.leakage.fees)], ['Carried interest', r4(m.net.leakage.carry)], ['Tax', r4(m.net.leakage.tax)], ['Net to LP', r4(m.net.lpNet)], ['Net MOIC', r4(m.net.netMoic)], ['Net IRR', r4(m.net.netIrr)]] });
+  sheets.push({ name: 'Notes', rows: [['Rivet export'], ['Illustrative model output, not investment advice. Rates in sheets are decimals (0.1 = 10%) unless the label says %.'], ['Formulas: docs/formulas.md in the Rivet repository.'], [`Generated ${new Date().toISOString().slice(0, 10)}`]] });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([window.RivetExcel.build(sheets)], { type: 'application/vnd.ms-excel' }));
+  link.download = 'rivet-model.xls';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  showToast('Excel workbook downloaded');
 }
 
 function downloadPdf() {
@@ -632,6 +691,7 @@ $('resetBtn').addEventListener('click', () => {
   showToast('Base case restored — model recalculated');
 });
 $('exportBtn').addEventListener('click', downloadPdf);
+$('excelBtn')?.addEventListener('click', downloadExcel);
 $('shareBtn')?.addEventListener('click', () => {
   const url = `${location.origin}${location.pathname}?${M.encodeState(shareState())}`;
   history.replaceState(null, '', url);
@@ -646,6 +706,7 @@ $('workspaceContent').addEventListener('input', (event) => {
 $('workspaceContent').addEventListener('change', (event) => { if (event.target.type === 'checkbox') event.target.dispatchEvent(new Event('input', { bubbles: true })); });
 $('workspaceContent').addEventListener('click', (event) => {
   const t = event.target;
+  if (t.id === 'excelBtn2') downloadExcel();
   if (t.id === 'addTranche' && debtState.tranches.length < 6) { debtState.tranches.push({ name: `Tranche ${debtState.tranches.length + 1}`, amount: '0', rate: '9', amortPct: '0', sweep: true }); openWorkspace('funddebt'); calculate(); }
   if (t.dataset.trDel !== undefined && debtState.tranches.length > 1) { debtState.tranches.splice(Number(t.dataset.trDel), 1); openWorkspace('funddebt'); calculate(); }
 });

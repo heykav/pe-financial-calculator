@@ -135,6 +135,8 @@ Rivet is a practical **finance calculator** and underwriting workspace for:
 - **Gross to net:** management fee, hurdle, GP catch-up, carried interest and a flat tax on the LP's gain turn the gross deal return into a net-to-LP MOIC and IRR. Every term is a labelled user assumption.
 - **Multi-tranche debt:** up to six tranches, each with its own rate, amortisation and cash-sweep flag, repaid in priority order.
 - **Shareable links:** "Share link" saves every input in the page URL; opening the link restores them. Nothing is sent to a server.
+- **Scenario compare:** base, downside and upside side by side (entry and exit equity, gross and net MOIC and IRR, IRR change versus base, warnings). Debt tranches and fund terms apply to every case.
+- **Excel export:** "Excel" downloads a workbook (scenarios, inputs, debt schedule, tranches, IRR sensitivity, gross to net, notes) with real numbers, not text. Built in the browser; text that starts with `=`, `+`, `-` or `@` is escaped so nothing runs as a formula.
 - **PDF memo:** "PDF memo" downloads an IC memo built in the browser (no third-party library).
 - **Diligence tracking:** an IC-prep checklist that distinguishes model outputs from facts that still need verification.
 
