@@ -18,6 +18,13 @@
   <a href="https://github.com/heykav/pe-financial-calculator/blob/main/.github/CONTRIBUTING.md"><img src="https://img.shields.io/badge/Contribute-Join%20the%20build-18181b?style=for-the-badge&labelColor=27272a" alt="Read how to contribute to Rivet"></a>
 </p>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/showreel.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/img/showreel-light.svg">
+  <img src="docs/img/showreel.svg" width="100%" alt="An animated terminal that walks through pe-financial-calculator's pipeline stage by stage, beside an animated sketch of what it does. Decorative, not output.">
+</picture>
+
+
 I got tired of rebuilding the same six-input LBO in a fresh spreadsheet every time someone said "just give me a rough sense of the deal," so I built the rough sense as a web page instead. Type in the purchase price, EBITDA, leverage, and a five-year forecast; Rivet gives you MOIC, IRR, and — more usefully — *why*: how much of the return is the business actually growing versus you just paying down debt versus the exit multiple being kind to you.
 
 Every workspace opens with a plain-English "start here" line before the numbers, on the theory that the fastest way to lose someone in finance software is to show them a DCF before you've told them what a DCF is for.
