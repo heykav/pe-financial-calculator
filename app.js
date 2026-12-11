@@ -22,6 +22,15 @@ let activeWorkspace = 'Project Atlas';
 let currentModel = null;
 let activeChart = 'total';
 const dcfState = { wacc: 9.5, terminalGrowth: 2.5 };
+// Fund terms and tax: user assumptions only (no market standard implied). Percent numbers as strings.
+const fundState = { feePct: '2', carryPct: '20', hurdle: '8', catchUp: true, taxRate: '0' };
+// Multi-tranche debt (off by default: the single-loan model above stays the base case).
+const debtState = { enabled: false, tranches: [
+  { name: 'Term loan A', amount: '90', rate: '7.5', amortPct: '5', sweep: true },
+  { name: 'Term loan B', amount: '100', rate: '8.75', amortPct: '1', sweep: true },
+  { name: 'Senior notes', amount: '44', rate: '10', amortPct: '0', sweep: false }
+] };
+let secData = null;
 const workspaceData = {
   lbo: {
     title: 'LBO model',
@@ -43,6 +52,8 @@ const workspaceData = {
   description: 'Use a few illustrative peer examples to ask whether the purchase price looks high or low.',
   html: `<div class="workspace-help"><strong>Beginner tip</strong><span>Compare EV / EBITDA first. It tells you how many years of current profit the purchase price represents. These rows are examples, not live market data.</span></div><div class="comps-toolbar"><input id="compsFilter" placeholder="⌕ Filter illustrative companies" aria-label="Filter companies" /><span class="gold mono">ILLUSTRATIVE · NOT MARKET DATA</span></div><div class="comp-table"><div class="comp-head"><span>Company</span><span>EV</span><span>EV / Revenue</span><span>EV / EBITDA</span><span>NTM growth</span></div>${[['Atlas peer A','$1,240','3.1x','11.8x','14.2%'],['Atlas peer B','$860','2.6x','9.4x','11.7%'],['Atlas peer C','$2,410','4.2x','13.1x','18.6%'],['Selected case','$425','2.1x','8.2x','12.0%']].map((r,i)=>`<div class="comp-row ${i===3?'selected-row':''}"><span ${i===3?'data-comp-name':''}>${r[0]}</span><b ${i===3?'data-comp-ev':''}>${r[1]}</b><b>${r[2]}</b><b ${i===3?'data-comp-multiple':''}>${r[3]}</b><b class="${i===3?'gold':''}" ${i===3?'data-comp-growth':''}>${r[4]}</b></div>`).join('')}</div><div class="sanity-card"><strong>Valuation sanity check</strong><span id="compsSanity">—</span><small>Illustrative peer median EV / EBITDA vs active-case entry multiple; not a market conclusion.</small></div>`
   },
+  funddebt: { title: 'Net returns & debt stack', description: 'Turn the gross deal return into what the investor keeps, and model several loans at once.', html: '' },
+  sec: { title: 'SEC company data', description: 'Annual figures for public companies, pulled from SEC EDGAR filings.', html: '' },
   sensitivity: {
     title: 'Sensitivity lab',
   description: 'Change two assumptions at once and see where the return becomes stronger or weaker.',
@@ -99,6 +110,7 @@ function updateWorkspaceMetrics() {
   renderCockpitSensitivity();
   renderSurface();
   renderValueChart();
+  renderFundDebt();
 }
 
 function renderValueChart() {
@@ -158,6 +170,8 @@ function openWorkspace(view) {
   if (view === 'assumptions') {
     workspaceHtml = `<div class="workspace-help"><strong>Think of these as three stories</strong><span>Base is your expected plan. Downside shows what happens if the plan disappoints. Upside shows what happens if execution is stronger.</span></div><div class="assumption-list">${Object.entries(caseLabels).map(([key, label]) => `<button type="button" class="assumption-row ${key === activeCase ? 'active' : ''}" data-assumption-case="${escapeHtml(key)}"><span class="status-dot ${key === activeCase ? '' : 'muted-dot'}"></span><div><strong>${escapeHtml(label.name)} / linked case</strong><small>${escapeHtml(label.description)}</small></div><b>${key === activeCase ? 'ACTIVE' : 'LOAD'}</b></button>`).join('')}</div><button class="button primary" id="newCaseBtn">＋ Copy active case</button><p class="workspace-note">Cases are stored locally in this page only. Copy creates a browser-session case; there is no backend persistence.</p>`;
   }
+  if (view === 'funddebt') workspaceHtml = fundDebtHtml();
+  if (view === 'sec') { workspaceHtml = secHtml(); if (!secData) loadSec().then(() => { if (!$('secondaryWorkspace').hidden && $('workspaceTitle').textContent === data.title) openWorkspace('sec'); }); }
   $('workspaceContent').innerHTML = workspaceHtml;
   updateWorkspaceMetrics();
   const filter = $('workspaceContent').querySelector('.comps-toolbar input');
@@ -441,6 +455,12 @@ function calculate() {
     margin: [...document.querySelectorAll('[data-key="margin"]')].map((el) => el.value)
   };
   const { errors, input } = M.validateDeal(raw);
+  if (debtState.enabled) {
+    const tr = debtState.tranches.map((t) => ({ name: t.name, amount: Number(t.amount), rate: Number(t.rate) / 100, amortPct: Number(t.amortPct) / 100, sweep: !!t.sweep }));
+    if (tr.some((t) => !Number.isFinite(t.amount) || !Number.isFinite(t.rate) || !Number.isFinite(t.amortPct) || String(t.name) === '')) errors.push({ field: 'model', message: 'Every debt tranche needs a name, amount, rate and amortisation.' });
+    else if (input.ev > 0 && tr.reduce((a, t) => a + t.amount, 0) > 0.9 * input.ev) errors.push({ field: 'model', message: 'Borrowing is too high: total tranche debt should stay below 90% of the purchase price.' });
+    else input.tranches = tr;
+  }
   inputs.forEach((id) => $(id).removeAttribute('aria-invalid'));
   document.querySelectorAll('.mini-input').forEach((el) => el.removeAttribute('aria-invalid'));
   let result = null;
@@ -503,11 +523,111 @@ function calculate() {
     growthRate: input.growth[0] * 100, attribution: a, debtSchedule: result.schedule, forecastAll: result.forecast,
     forecastEbitda: result.forecast.slice(0, hold).map((row) => row.ebitda)
   };
+  currentModel.net = computeNet(result, hold);
   const fill = Math.max(0, Math.min(irrPct * 3.2, 96));
   $('radial').style.background = `conic-gradient(var(--mint) 0 ${fill}%, #253541 ${fill}% 100%)`;
   $('lastRun').textContent = `Today · ${new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'})}`;
   updateEnvelope(irrPct);
   updateWorkspaceMetrics();
+}
+
+function computeNet(result, hold) {
+  try {
+    return M.netReturns({ equity: result.entryEquity, exitProceeds: result.exitEquity, hold, feePct: Number(fundState.feePct) / 100, carryPct: Number(fundState.carryPct) / 100, hurdle: Number(fundState.hurdle) / 100, catchUp: !!fundState.catchUp, taxRate: Number(fundState.taxRate) / 100 });
+  } catch (error) { if (error instanceof M.ModelError) return { error: error.message }; throw error; }
+}
+
+function renderFundDebt() {
+  const box = $('fundDebtOut');
+  if (!box) return;
+  const m = currentModel;
+  if (!m) { box.innerHTML = '<p class="workspace-note">Fix the highlighted inputs to see net returns.</p>'; return; }
+  const n = m.net;
+  const net = n.error ? `<p class="model-alert">${escapeHtml(n.error)}</p>` : `<div class="return-stats"><div><small>GROSS MOIC / IRR</small><strong>${mult(n.grossMoic)} · ${pct(n.grossIrr * 100)}</strong><span>deal level</span></div><div><small>NET MOIC / IRR TO LP</small><strong class="gold">${mult(n.netMoic)} · ${pct(n.netIrr * 100)}</strong><span>after fees, carry, tax</span></div></div>
+  <div class="comp-table"><div class="comp-head"><span>Gross to net (USD mm)</span><b>Amount</b></div>${[['LP capital contributed (equity + fees)', n.contributed], ['Management fees', -n.leakage.fees], ['Carried interest to GP', -n.leakage.carry], ['Tax on LP gain', -n.leakage.tax], ['Net to LP at exit', n.lpNet]].map(([k, v]) => `<div class="comp-row"><span>${k}</span><b>${money(v)}</b></div>`).join('')}</div>`;
+  const rows = m.debtSchedule;
+  const debt = debtState.enabled && rows[0]?.tranches ? `<h3>Tranche balances (closing, USD mm)</h3><div class="comp-table"><div class="comp-head"><span>Tranche</span>${rows.map((r) => `<b>Y${r.year}</b>`).join('')}</div>${rows[0].tranches.map((t, i) => `<div class="comp-row"><span>${escapeHtml(t.name)}</span>${rows.map((r) => `<b>${money(r.tranches[i].closing)}</b>`).join('')}</div>`).join('')}<div class="comp-row"><span>Cash on balance sheet</span>${rows.map((r) => `<b>${money(r.cash)}</b>`).join('')}</div></div>` : '<p class="workspace-note">Multi-tranche debt is off: the cockpit uses one loan sized by the borrowing level.</p>';
+  box.innerHTML = net + debt;
+}
+
+function fundDebtHtml() {
+  const f = fundState;
+  const trRows = debtState.tranches.map((t, i) => `<div class="comp-row tranche-row"><input data-tr="${i}" data-f="name" value="${escapeHtml(t.name)}" maxlength="24" aria-label="Tranche ${i + 1} name" /><input data-tr="${i}" data-f="amount" type="number" step="1" value="${escapeHtml(t.amount)}" aria-label="Tranche ${i + 1} amount USD mm" /><input data-tr="${i}" data-f="rate" type="number" step="0.25" value="${escapeHtml(t.rate)}" aria-label="Tranche ${i + 1} interest %" /><input data-tr="${i}" data-f="amortPct" type="number" step="0.5" value="${escapeHtml(t.amortPct)}" aria-label="Tranche ${i + 1} amortisation % a year" /><input data-tr="${i}" data-f="sweep" type="checkbox" ${t.sweep ? 'checked' : ''} aria-label="Tranche ${i + 1} gets cash sweep" /><button type="button" class="button mini" data-tr-del="${i}" aria-label="Remove tranche ${i + 1}">×</button></div>`).join('');
+  return `<div class="workspace-help"><strong>Assumptions, clearly labelled</strong><span>Fees, carry, hurdle and tax below are your assumptions, not market data. Defaults (2% fee, 20% carry, 8% hurdle, 0% tax) are a common textbook illustration only. Tax is a flat rate on the LP's gain; real tax depends on investor type and jurisdiction.</span></div>
+  <h3>Fund terms (gross to net)</h3><div class="form-grid">
+  <label class="field"><span>Management fee <em>% of equity a year</em></span><div class="input-wrap"><input data-fund="feePct" type="number" step="0.25" value="${escapeHtml(f.feePct)}" /><span>%</span></div></label>
+  <label class="field"><span>Carried interest <em>GP share of profit</em></span><div class="input-wrap"><input data-fund="carryPct" type="number" step="1" value="${escapeHtml(f.carryPct)}" /><span>%</span></div></label>
+  <label class="field"><span>Hurdle <em>preferred return, compounding</em></span><div class="input-wrap"><input data-fund="hurdle" type="number" step="0.5" value="${escapeHtml(f.hurdle)}" /><span>%</span></div></label>
+  <label class="field"><span>Tax on LP gain <em>flat assumption</em></span><div class="input-wrap"><input data-fund="taxRate" type="number" step="1" value="${escapeHtml(f.taxRate)}" /><span>%</span></div></label>
+  <label class="field"><span>GP catch-up <em>full catch-up after hurdle</em></span><div class="input-wrap"><input data-fund="catchUp" type="checkbox" ${f.catchUp ? 'checked' : ''} /></div></label></div>
+  <h3>Debt stack</h3><label class="field"><span><input id="debtEnabled" type="checkbox" ${debtState.enabled ? 'checked' : ''} /> Use multiple tranches instead of one loan <em>listed in repayment priority, senior first; the cash sweep pays down ticked tranches in order</em></span></label>
+  <div class="comp-table"><div class="comp-head"><span>Name</span><b>Amount $mm</b><b>Rate %</b><b>Amort %/yr</b><b>Sweep</b><b></b></div>${trRows}</div>
+  <button type="button" class="button mini" id="addTranche" ${debtState.tranches.length >= 6 ? 'disabled' : ''}>＋ Add tranche</button>
+  <div id="fundDebtOut"></div>`;
+}
+
+function secHtml() {
+  if (!secData) return '<p class="workspace-note">Loading SEC data…</p>';
+  if (secData.error || !secData.companies?.length) return `<div class="workspace-help"><strong>No SEC data file yet</strong><span>Run <code>SEC_USER_AGENT="Name email" node scripts/fetch-edgar.js MSFT ORCL</code> to create data/sec-companies.json from SEC EDGAR. Browsers cannot call SEC directly, so the app reads that file.</span></div>`;
+  const filing = (src, cik) => src ? `<a href="https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${escapeHtml(src.accn.replace(/-/g, ''))}/" target="_blank" rel="noopener">${escapeHtml(src.form)} filed ${escapeHtml(src.filed)}</a>` : 'not reported';
+  return `<div class="workspace-help"><strong>Public company figures from SEC EDGAR</strong><span>Latest full-year 10-K values from the SEC XBRL API, retrieved ${escapeHtml(secData.retrievedAt.slice(0, 10))}. EBITDA here is a proxy: operating income + depreciation and amortisation, as reported. Market value is not in filings, so "Use EBITDA" sets only the profit field.</span></div>
+  <div class="comp-table"><div class="comp-head"><span>Company</span><b>FY end</b><b>Revenue</b><b>EBITDA*</b><b>Debt</b><b>Cash</b><b>Source</b><b></b></div>${secData.companies.map((c, i) => `<div class="comp-row"><span>${escapeHtml(c.ticker)} · ${escapeHtml(c.name)}</span><b>${escapeHtml(c.periodEnd || '—')}</b><b>${money(c.revenue)}</b><b>${money(c.ebitda)}</b><b>${money(c.debt)}</b><b>${money(c.cash)}</b><b>${filing(c.sources.operatingIncome || c.sources.revenue, c.cik)}</b><b>${c.ebitda > 0 ? `<button type="button" class="button mini" data-sec-use="${i}">Use EBITDA</button>` : ''}</b></div>`).join('')}</div>
+  <p class="workspace-note">USD millions. Source: ${escapeHtml(secData.source)}. Check every figure against the filing before relying on it.</p>`;
+}
+
+function loadSec() {
+  if (secData) return Promise.resolve();
+  return fetch('data/sec-companies.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((d) => { secData = d; }).catch(() => { secData = { error: true }; });
+}
+
+function shareState() {
+  saveCase();
+  const c = caseState[activeCase];
+  return { ev: c.ev, ebitda: c.ebitda, debtMultiple: c.debtMultiple, interest: c.interest, hold: c.hold, exitMultiple: c.exitIn, growth: c.growth, margin: c.margin, case: activeCase, feePct: fundState.feePct, carryPct: fundState.carryPct, hurdle: fundState.hurdle, taxRate: fundState.taxRate, catchUp: fundState.catchUp ? '1' : '0', tranches: debtState.enabled ? debtState.tranches : undefined };
+}
+
+function applyUrlState() {
+  const d = M.decodeState(location.search);
+  if (!Object.keys(d).length) return;
+  if (d.case) activeCase = d.case;
+  const map = { ev: 'ev', ebitda: 'ebitda', debtMultiple: 'debtMultiple', interest: 'interest', hold: 'hold', exitMultiple: 'exitIn' };
+  Object.entries(map).forEach(([k, id]) => { if (d[k] !== undefined) $(id).value = d[k]; });
+  if (d.growth) document.querySelectorAll('[data-key="growth"]').forEach((el, i) => { el.value = d.growth[i]; });
+  if (d.margin) document.querySelectorAll('[data-key="margin"]').forEach((el, i) => { el.value = d.margin[i]; });
+  ['feePct', 'carryPct', 'hurdle', 'taxRate'].forEach((k) => { if (d[k] !== undefined) fundState[k] = d[k]; });
+  if (d.catchUp !== undefined) fundState.catchUp = d.catchUp === '1';
+  if (d.tranches) { debtState.enabled = true; debtState.tranches = d.tranches; }
+  showToast('Inputs loaded from shared link');
+}
+
+function memoLines() {
+  const m = currentModel, n = m.net, i = m.input;
+  const L = [{ text: 'Rivet - Investment Committee Memo (illustrative)', size: 16, bold: true }, { text: `${caseLabels[activeCase].name} - generated ${new Date().toISOString().slice(0, 10)}`, size: 9 }];
+  const sec = (t) => L.push({ text: t, bold: true, size: 11, gap: 10 });
+  const kv = (k, v) => L.push({ text: `${k}: ${v}` });
+  sec('Transaction'); kv('Purchase enterprise value', `${money(m.ev)} mm`); kv('Entry EBITDA', `${money(m.ebitda)} mm`); kv('Entry multiple', mult(m.entryMultiple)); kv('Entry debt', `${money(m.entryDebt)} mm`); kv('Sponsor equity', `${money(m.entryEquity)} mm`); kv('Hold', `${m.hold} years`); kv('Exit multiple', mult(m.exitMultiple));
+  sec('Operating plan'); kv('Revenue growth', i.growth.map((g) => pct(g * 100)).join(', ')); kv('EBITDA margin', i.margin.map((g) => pct(g * 100)).join(', '));
+  sec('Debt'); if (debtState.enabled) debtState.tranches.forEach((t) => kv(t.name, `$${t.amount} mm at ${t.rate}%, ${t.amortPct}%/yr amortisation, ${t.sweep ? 'in cash sweep' : 'no sweep'}`)); else kv('Single loan', `${mult(i.debtMultiple)} EBITDA at ${pct(m.interest)}`);
+  m.debtSchedule.forEach((r) => kv(`Year ${r.year}`, `opening ${money(r.openingDebt)}, interest ${money(r.interest)}, closing ${money(r.closingDebt)}, cash ${money(r.cash)}`));
+  sec('Returns'); kv('Exit equity', `${money(m.exitEquity)} mm`); kv('Gross MOIC / IRR', `${mult(m.moic)} / ${pct(m.irr)}`);
+  if (!n.error) { kv('Net MOIC / IRR to LP', `${mult(n.netMoic)} / ${pct(n.netIrr * 100)}`); kv('Fees / carry / tax', `${money(n.leakage.fees)} / ${money(n.leakage.carry)} / ${money(n.leakage.tax)} mm`); }
+  sec('Value creation'); kv('EBITDA growth', money(m.attribution.ebitdaGrowth)); kv('Multiple change', money(m.attribution.multiple)); kv('Net debt reduction', money(m.attribution.debtPaydown)); kv('Fees', money(m.attribution.fees));
+  sec('Assumptions and limits');
+  L.push({ text: `Pre-interest cash flow = ${FCF_CONVERSION * 100}% of EBITDA. Fund terms: ${fundState.feePct}% fee, ${fundState.carryPct}% carry, ${fundState.hurdle}% hurdle, ${fundState.catchUp ? 'full' : 'no'} catch-up, ${fundState.taxRate}% flat tax on LP gain. All figures are user assumptions and model outputs, not investment advice or market data. Formulas: docs/formulas.md.` });
+  return L;
+}
+
+function downloadPdf() {
+  if (!currentModel) { showToast('Fix the highlighted inputs before exporting'); return; }
+  const bin = window.RivetPdf.build(memoLines());
+  const bytes = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k += 1) bytes[k] = bin.charCodeAt(k) & 0xff;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  link.download = 'rivet-ic-memo.pdf';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  showToast('PDF memo downloaded');
 }
 
 function showToast(message) {
@@ -527,17 +647,24 @@ $('resetBtn').addEventListener('click', () => {
   updateReadiness();
   showToast('Base case restored — model recalculated');
 });
-$('exportBtn').addEventListener('click', () => {
-  const m = currentModel;
-  if (!m) { showToast('Fix the highlighted inputs before exporting'); return; }
-  const memo = `RIVET / PROJECT ATLAS — INVESTMENT COMMITTEE MEMO\n\nCASE & HOLD\nCase: ${caseLabels[activeCase].name}\nHold: ${m.hold} years\n\nTRANSACTION\nEntry enterprise value: ${money(m.ev)} mm\nEntry EBITDA: ${money(m.ebitda)} mm\nEntry debt: ${money(m.entryDebt)} mm (${(m.entryDebt / m.ebitda).toFixed(1)}x EBITDA)\nEntry sponsor equity: ${money(m.entryEquity)} mm\n\nEXIT & RETURNS\nExit multiple: ${m.exitMultiple.toFixed(1)}x (entry ${m.entryMultiple.toFixed(1)}x)\nExit debt: ${money(m.exitDebt)} mm\nExit equity: ${money(m.exitEquity)} mm\nMOIC: ${m.moic.toFixed(2)}x\nGross IRR: ${m.irr.toFixed(1)}%\n\nASSUMPTIONS\nGrowth: ${m.growthRate.toFixed(1)}% first-year EBITDA growth\nInterest: ${m.interest.toFixed(2)}%\nDebt paydown: ${money(m.debtPaydown)} mm\n\nMETHODOLOGY & DISCLAIMER\nReturns use the deterministic operating forecast, a cash-flow debt schedule (interest on average balance, 1% mandatory amortisation, 100% cash sweep, 65% EBITDA cash conversion), the exit multiple entered and gross equity proceeds. DCF is illustrative and excludes fees, taxes, capex and working capital. This is a local underwriting model, not investment advice or live market data.`;
-  const blob = new Blob([memo], {type: 'text/plain'});
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = 'project-atlas-investment-committee-memo.txt';
-  link.click();
-  URL.revokeObjectURL(link.href);
-  showToast('IC memo exported');
+$('exportBtn').addEventListener('click', downloadPdf);
+$('shareBtn')?.addEventListener('click', () => {
+  const url = `${location.origin}${location.pathname}?${M.encodeState(shareState())}`;
+  history.replaceState(null, '', url);
+  (navigator.clipboard?.writeText(url) || Promise.reject()).then(() => showToast('Share link copied: it holds all inputs')).catch(() => showToast('Link is in the address bar: copy it to share'));
+});
+$('workspaceContent').addEventListener('input', (event) => {
+  const t = event.target;
+  if (t.dataset.fund) { fundState[t.dataset.fund] = t.type === 'checkbox' ? t.checked : t.value; calculate(); }
+  else if (t.dataset.tr !== undefined) { debtState.tranches[Number(t.dataset.tr)][t.dataset.f] = t.type === 'checkbox' ? t.checked : t.value; calculate(); }
+  else if (t.id === 'debtEnabled') { debtState.enabled = t.checked; calculate(); }
+});
+$('workspaceContent').addEventListener('change', (event) => { if (event.target.type === 'checkbox') event.target.dispatchEvent(new Event('input', { bubbles: true })); });
+$('workspaceContent').addEventListener('click', (event) => {
+  const t = event.target;
+  if (t.id === 'addTranche' && debtState.tranches.length < 6) { debtState.tranches.push({ name: `Tranche ${debtState.tranches.length + 1}`, amount: '0', rate: '9', amortPct: '0', sweep: true }); openWorkspace('funddebt'); calculate(); }
+  if (t.dataset.trDel !== undefined && debtState.tranches.length > 1) { debtState.tranches.splice(Number(t.dataset.trDel), 1); openWorkspace('funddebt'); calculate(); }
+  if (t.dataset.secUse !== undefined) { const c = secData.companies[Number(t.dataset.secUse)]; $('ebitda').value = c.ebitda.toFixed(1); calculate(); showToast(`EBITDA set to ${c.ticker} FY ${c.periodEnd}: set price and debt yourself`); }
 });
 $('downloadBtn').addEventListener('click', () => {
   if (!currentModel) { showToast('Fix the highlighted inputs before exporting'); return; }
@@ -563,4 +690,9 @@ $('scenarioBtn').addEventListener('click', () => {
     showToast('Scenario envelope refreshed');
   }, 650);
 });
+if (location.search) {
+  const d = M.decodeState(location.search);
+  if (d.case && d.case !== activeCase) selectCase(d.case);
+  applyUrlState();
+}
 calculate();

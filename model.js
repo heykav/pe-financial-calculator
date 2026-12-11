@@ -238,11 +238,15 @@
     if (fcfConversion < 0 || fcfConversion > 1) throw new ModelError('Cash conversion must be between 0% and 100%.', 'bad_conversion');
     const forecast = operatingForecast({ ebitda, growth, margin });
     if (!Number.isInteger(hold) || hold < 1 || hold > forecast.length) throw new ModelError(`Years held must be a whole number from 1 to ${forecast.length}.`, 'bad_hold');
-    const entryDebt = ebitda * debtMultiple;
+    if (input.tranches !== undefined && (!Array.isArray(input.tranches) || !input.tranches.length)) throw new ModelError('Add at least one debt tranche.', 'no_tranches');
+    const entryDebt = input.tranches ? input.tranches.reduce((s, t) => s + need(t.amount, 'Tranche amount'), 0) : ebitda * debtMultiple;
     if (entryDebt > 0.9 * ev) throw new ModelError('Borrowing is too high: debt should stay below 90% of the purchase price.', 'debt_too_high');
     const su = sourcesAndUses({ purchaseEv: ev, fees, debt: entryDebt });
     const entryEquity = su.sponsorEquity;
-    const schedule = debtSchedule({ openingDebt: entryDebt, rate: interest, preInterestCash: forecast.map((f) => f.ebitda * fcfConversion), amortPct, sweepPct, interestBasis });
+    const preCash = forecast.map((f) => f.ebitda * fcfConversion);
+    const schedule = input.tranches
+      ? debtStack({ tranches: input.tranches, preInterestCash: preCash, sweepPct, interestBasis })
+      : debtSchedule({ openingDebt: entryDebt, rate: interest, preInterestCash: preCash, amortPct, sweepPct, interestBasis });
     const rows = schedule.map((s, i) => ({ ...s, revenue: forecast[i].revenue, ebitda: forecast[i].ebitda, netLeverage: s.netDebt / forecast[i].ebitda }));
     const exitRow = rows[hold - 1];
     const entryMultiple = ev / ebitda;
@@ -294,6 +298,180 @@
   }
 
 
+  // ---------- Multi-tranche debt stack ----------
+
+  /**
+   * Several tranches, annual periods. tranches: [{name, amount, rate, amortPct, sweep:boolean}]
+   * listed in REPAYMENT PRIORITY order (senior first). Per year:
+   *   interest_i    = rate_i * B_i  (B = opening, or (opening+closing)/2 for 'average')
+   *   cashAvail     = preInterestCash - sum(interest_i)
+   *   mandatory_i   = min(opening_i, amortPct_i * original_i), paid in priority order
+   *   excess        = max(0, cashAvail - sum(mandatory_i)) * sweepPct
+   *   sweep goes to sweep-eligible tranches in priority order until each is repaid
+   *   if cashAvail < sum(mandatory) the shortfall is drawn on the first tranche (revolver-style)
+   *   cash not swept accumulates on the balance sheet.
+   * Average-balance interest is solved by fixed-point iteration (contraction < max rate/2).
+   */
+  function debtStack({ tranches, preInterestCash, sweepPct = 1, interestBasis = 'average', openingCash = 0 }) {
+    if (!Array.isArray(tranches) || !tranches.length) throw new ModelError('Add at least one debt tranche.', 'no_tranches');
+    if (tranches.length > 6) throw new ModelError('At most six debt tranches are supported.', 'too_many_tranches');
+    tranches.forEach((t, i) => {
+      const n = t.name || `Tranche ${i + 1}`;
+      need(t.amount, `${n} amount`); need(t.rate, `${n} rate`); need(t.amortPct ?? 0, `${n} amortisation`);
+      if (t.amount < 0) throw new ModelError(`${n} amount cannot be negative.`, 'negative_debt');
+      if (t.rate < 0 || t.rate > 1) throw new ModelError(`${n} rate must be between 0% and 100%.`, 'bad_rate');
+      if ((t.amortPct ?? 0) < 0 || (t.amortPct ?? 0) > 1) throw new ModelError(`${n} amortisation must be between 0% and 100%.`, 'bad_pct');
+    });
+    need(sweepPct, 'Cash sweep'); need(openingCash, 'Opening cash');
+    if (sweepPct < 0 || sweepPct > 1) throw new ModelError('Cash sweep must be between 0% and 100%.', 'bad_pct');
+    if (interestBasis !== 'average' && interestBasis !== 'beginning') throw new ModelError('interestBasis must be "average" or "beginning".', 'bad_basis');
+    if (!Array.isArray(preInterestCash) || !preInterestCash.length) throw new ModelError('Debt schedule needs at least one year.', 'empty');
+    const k = tranches.length;
+    const original = tranches.map((t) => t.amount);
+    let bal = original.slice(), cash = openingCash;
+    const rows = [];
+    preInterestCash.forEach((cfPre, y) => {
+      need(cfPre, 'Pre-interest cash flow');
+      const opening = bal.slice();
+      const mand = opening.map((o, i) => Math.min(o, (tranches[i].amortPct ?? 0) * original[i]));
+      const mandTotal = mand.reduce((a, b) => a + b, 0);
+      const solve = (closingGuess) => {
+        const interest = opening.map((o, i) => tranches[i].rate * (interestBasis === 'average' ? (o + closingGuess[i]) / 2 : o));
+        const intTotal = interest.reduce((a, b) => a + b, 0);
+        const avail = cfPre - intTotal;
+        const sweep = Array(k).fill(0);
+        let draw = 0, closing;
+        if (avail >= mandTotal) {
+          let pool = sweepPct * (avail - mandTotal);
+          for (let i = 0; i < k; i += 1) {
+            if (!tranches[i].sweep) continue;
+            const s = Math.min(pool, opening[i] - mand[i]);
+            sweep[i] = s; pool -= s;
+          }
+          closing = opening.map((o, i) => o - mand[i] - sweep[i]);
+        } else {
+          draw = mandTotal - avail;
+          closing = opening.map((o, i) => o - mand[i]);
+          closing[0] += draw;
+        }
+        return { interest, intTotal, avail, sweep, draw, closing };
+      };
+      let r = solve(opening);
+      for (let it = 0; it < 500 && interestBasis === 'average'; it += 1) {
+        const next = solve(r.closing);
+        const done = next.closing.every((c, i) => Math.abs(c - r.closing[i]) < 1e-12);
+        r = next;
+        if (done) break;
+      }
+      const sweptTotal = r.sweep.reduce((a, b) => a + b, 0);
+      const surplus = r.avail >= mandTotal ? r.avail - mandTotal - sweptTotal : 0;
+      cash += surplus;
+      const closingDebt = r.closing.reduce((a, b) => a + b, 0);
+      rows.push({
+        year: y + 1, openingDebt: opening.reduce((a, b) => a + b, 0), interest: r.intTotal, cashAvailable: r.avail,
+        mandatory: mandTotal, sweep: sweptTotal, revolverDraw: r.draw, closingDebt, cash, netDebt: closingDebt - cash,
+        tranches: tranches.map((t, i) => ({ name: t.name || `Tranche ${i + 1}`, opening: opening[i], interest: r.interest[i], mandatory: mand[i], sweep: r.sweep[i], closing: r.closing[i] }))
+      });
+      bal = r.closing;
+    });
+    return rows;
+  }
+
+  // ---------- Gross to net (fund economics and tax) ----------
+
+  /**
+   * Turns one deal's gross equity result into a net-to-LP result. ALL inputs are assumptions
+   * the user sets; nothing here is a market standard. Single-deal European (whole-fund) waterfall:
+   *   LP pays: equity at t=0, plus a management fee each year 1..hold = feePct * equity
+   *   Contributed C = equity + sum(fees)
+   *   1. Return of capital: LP gets min(P, C)
+   *   2. Preferred return: LP gets up to pref = sum over each contribution c_t of c_t*((1+hurdle)^(hold-t) - 1)
+   *   3. GP catch-up (if catchUp): GP gets 100% until GP = carry * (pref + catch-up)
+   *   4. Remainder split carry to GP, (1-carry) to LP
+   *   Tax: taxRate * max(0, LP distributions - C), paid at exit.
+   * With hurdle 0 and no catch-up, GP carry = carry * profit exactly.
+   */
+  function netReturns({ equity, exitProceeds, hold, feePct = 0, carryPct = 0, hurdle = 0, catchUp = true, taxRate = 0 }) {
+    [['Equity', equity], ['Exit proceeds', exitProceeds], ['Years held', hold], ['Management fee', feePct], ['Carry', carryPct], ['Hurdle', hurdle], ['Tax rate', taxRate]].forEach(([n, v]) => need(v, n));
+    if (equity <= 0) throw new ModelError('Equity must be greater than zero.', 'bad_equity');
+    if (exitProceeds < 0) throw new ModelError('Exit proceeds cannot be negative.', 'bad_proceeds');
+    if (!Number.isInteger(hold) || hold < 1) throw new ModelError('Years held must be a whole number of at least 1.', 'bad_hold');
+    if (feePct < 0 || feePct > 0.1) throw new ModelError('Management fee must be between 0% and 10% a year.', 'bad_fee');
+    if (carryPct < 0 || carryPct >= 1) throw new ModelError('Carried interest must be between 0% and 100%.', 'bad_carry');
+    if (hurdle < 0 || hurdle > 0.5) throw new ModelError('Hurdle must be between 0% and 50%.', 'bad_hurdle');
+    if (taxRate < 0 || taxRate >= 1) throw new ModelError('Tax rate must be between 0% and 100%.', 'bad_tax');
+    const fee = feePct * equity;
+    const contributions = [equity, ...Array(hold).fill(fee)]; // index = year paid (0..hold); year-hold fee is paid at exit
+    const C = contributions.reduce((a, b) => a + b, 0);
+    const pref = contributions.reduce((s, c, t) => s + c * (Math.pow(1 + hurdle, hold - t) - 1), 0);
+    let left = exitProceeds;
+    const roc = Math.min(left, C); left -= roc;
+    const prefPaid = Math.min(left, pref); left -= prefPaid;
+    let gpCatch = 0;
+    if (catchUp && carryPct > 0 && left > 0 && prefPaid > 0) {
+      const target = carryPct * prefPaid / (1 - carryPct); // GP = carry*(pref+catch) => catch = c*pref/(1-c)
+      gpCatch = Math.min(left, target); left -= gpCatch;
+    }
+    const gpSplit = carryPct * left, lpSplit = left - gpSplit;
+    const carry = gpCatch + gpSplit;
+    const lpPreTax = roc + prefPaid + lpSplit;
+    const tax = taxRate * Math.max(0, lpPreTax - C);
+    const lpNet = lpPreTax - tax;
+    const flows = contributions.map((c) => -c);
+    flows[hold] += lpNet;
+    const grossFlows = [-equity, ...Array(hold - 1).fill(0), exitProceeds];
+    const safeIrr = (cf) => (cf.some((c) => c > 0) ? irr(cf) : -1);
+    return {
+      contributed: C, totalFees: fee * hold, preferredReturn: pref, prefPaid, gpCatchUp: gpCatch, carry, tax,
+      lpDistributions: lpPreTax, lpNet, grossMoic: exitProceeds / equity, netMoic: lpNet / C,
+      grossIrr: safeIrr(grossFlows), netIrr: safeIrr(flows), lpFlows: flows,
+      leakage: { fees: fee * hold, carry, tax, total: fee * hold + carry + tax }
+    };
+  }
+
+  // ---------- Shareable URL state ----------
+
+  const STATE_KEYS = { ev: 'ev', eb: 'ebitda', dm: 'debtMultiple', ir: 'interest', h: 'hold', x: 'exitMultiple', fee: 'feePct', cy: 'carryPct', hu: 'hurdle', tx: 'taxRate', cu: 'catchUp', c: 'case' };
+  const LIST_KEYS = { g: 'growth', m: 'margin' };
+  const SAFE = /^-?\d{0,9}(\.\d{0,6})?$/;
+
+  /** Plain object of string/number fields -> URL query string (no '?'). Tranches as t=name~amt~rate~amort~sweep;... */
+  function encodeState(s) {
+    const p = new URLSearchParams();
+    Object.entries(STATE_KEYS).forEach(([k, f]) => { if (s[f] !== undefined && s[f] !== '') p.set(k, String(s[f])); });
+    Object.entries(LIST_KEYS).forEach(([k, f]) => { if (Array.isArray(s[f])) p.set(k, s[f].join(',')); });
+    if (Array.isArray(s.tranches)) p.set('t', s.tranches.map((t) => [String(t.name).replace(/[~;]/g, ' '), t.amount, t.rate, t.amortPct, t.sweep ? 1 : 0].join('~')).join(';'));
+    p.set('v', '1');
+    return p.toString();
+  }
+
+  /** Inverse of encodeState. Unknown keys are dropped; numbers must match a plain decimal pattern. Values stay strings for the form. */
+  function decodeState(query) {
+    const p = new URLSearchParams(query);
+    const out = {};
+    if (p.get('v') !== '1') return out;
+    Object.entries(STATE_KEYS).forEach(([k, f]) => {
+      const v = p.get(k);
+      if (v === null) return;
+      if (f === 'case') { if (['base', 'downside', 'upside'].includes(v)) out.case = v; return; }
+      if (SAFE.test(v) && v !== '' && v !== '-') out[f] = v;
+    });
+    Object.entries(LIST_KEYS).forEach(([k, f]) => {
+      const v = p.get(k);
+      if (v === null) return;
+      const parts = v.split(',');
+      if (parts.length === 5 && parts.every((x) => SAFE.test(x) && x !== '')) out[f] = parts;
+    });
+    const t = p.get('t');
+    if (t) {
+      const tr = t.split(';').slice(0, 6).map((row) => row.split('~')).filter((r) => r.length === 5 && r.slice(1).every((x) => SAFE.test(x) && x !== ''))
+        .map(([name, amount, rate, amortPct, sweep]) => ({ name: name.slice(0, 24).replace(/[^\w &.\-/]/g, ''), amount, rate, amortPct, sweep: sweep === '1' }));
+      if (tr.length) out.tranches = tr;
+    }
+    return out;
+  }
+
+
   // ---------- Input parsing / validation (UI layer contract) ----------
 
   const num = (v) => (typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : (typeof v === 'number' ? v : NaN));
@@ -334,5 +512,5 @@
     return '';
   }
 
-  return { validateDeal, validateDcf, ModelError, npv, irr, moic, capm, wacc, gordonTerminalValue, exitMultipleTerminalValue, dcf, sourcesAndUses, operatingForecast, debtSchedule, lbo, returnsAttribution, sensitivity };
+  return { validateDeal, validateDcf, ModelError, npv, irr, moic, capm, wacc, gordonTerminalValue, exitMultipleTerminalValue, dcf, sourcesAndUses, operatingForecast, debtSchedule, debtStack, netReturns, encodeState, decodeState, lbo, returnsAttribution, sensitivity };
 });

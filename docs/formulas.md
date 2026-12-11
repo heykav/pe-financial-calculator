@@ -52,6 +52,44 @@ closing_t    = opening - mandatory_t - sweep_t
 - **Surplus cash** (after debt is fully repaid or when sweep < 100%) accumulates as cash and counts against net debt.
 - **Exit before maturity:** the schedule always runs five years; at exit in year `h` the outstanding balance (net of cash) is repaid at par out of sale proceeds. Later years never affect the result.
 
+## Debt stack (several tranches, optional)
+
+Turned on in **Net returns & debt**. Tranches are listed in repayment priority (senior first).
+
+```
+interest_i  = rate_i * B_i                       per tranche, same "average"/"beginning" basis as above
+cashAvail   = 65% * EBITDA_t - sum(interest_i)
+mandatory_i = min(opening_i, amort_i * original_i)
+excess      = max(0, cashAvail - sum(mandatory_i))          (100% swept)
+sweep goes to tranches marked "sweep", in priority order, until each is repaid
+shortfall (cashAvail < sum mandatory) is drawn on the first tranche
+```
+
+Check (beginning basis): A 50 at 10%, B 50 at 20%, cash 40 -> interest 15, A repaid by 25 to 25, B stays 50.
+With one tranche the result equals the single-loan schedule exactly (tested).
+
+## Gross to net (fund fees, carry, tax): your assumptions
+
+All inputs are user assumptions; the defaults (2% fee, 20% carry, 8% hurdle, full catch-up, 0% tax) are a textbook illustration, not a market standard.
+Single-deal European waterfall on the sponsor equity `E`, hold `h`:
+
+```
+LP pays       E at t=0, plus fee = fee% * E at the end of each year 1..h    C = E + h*fee
+1 return of capital   LP gets min(P, C)
+2 preferred return    LP gets up to pref = sum_t c_t * ((1+hurdle)^(h-t) - 1)
+3 GP catch-up         GP gets 100% until GP = carry * (pref + catch-up), i.e. catch-up = carry*pref/(1-carry)
+4 split               carry% to GP, rest to LP
+tax                   tax% * max(0, LP distributions - C), paid at exit
+net IRR               IRR of LP flows [-E, -fee, ..., -fee + LP net]
+```
+
+Check: E 100, P 200, 1 year, 20% carry, 8% hurdle, full catch-up -> pref 8, catch-up 2, split 90 (GP 18): GP 20, LP 180, net MOIC 1.8x.
+
+## SEC company data
+
+`scripts/fetch-edgar.js` reads the SEC XBRL companyfacts API (data.sec.gov) and writes `data/sec-companies.json`.
+Only full-year values from 10-K filings are used. EBITDA is a proxy: `OperatingIncomeLoss + DepreciationDepletionAndAmortization` (or `DepreciationAndAmortization`), only when both share the same period end. Each figure keeps its concept, period, form, accession number and filed date, and the app links to the filing.
+
 ## Exit and attribution
 
 `Exit EV = EBITDA_h * exit multiple`; `Exit equity = max(0, Exit EV - (debt - cash))` (limited liability).
@@ -74,8 +112,8 @@ Base-case margin expansion is therefore not reflected in the grid, so the base c
 ## Known simplifications (not modelled)
 
 - No income taxes or interest tax shield (cash conversion is a flat 65% of EBITDA); no separate capex, working capital, D&A, stub periods.
-- Single debt tranche, fixed rate, no floating rates, OID, financing fees, revolver mechanics, covenants, PIK, or minimum cash.
-- No transaction/exit fees, management options, preferred equity, fund fees or carry; returns are gross.
+- Fixed rates, no floating rates, OID, financing fees, revolver mechanics, covenants, PIK, or minimum cash.
+- No transaction/exit fees, management options or preferred equity. Fund fees, carry and tax are a simplified single-deal waterfall (see above); real fund terms vary.
 - Annual periods, exit at year end, no dividends or recaps (IRR is therefore a lump-sum IRR).
 - The "return envelope" (lower / expected / higher) is a fixed offset from the point IRR, **not** a statistical distribution.
 - Comps are illustrative placeholders, not market data.

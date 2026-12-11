@@ -115,6 +115,11 @@ Rivet is a practical **finance calculator** and underwriting workspace for:
 - **Deal comps:** a small illustrative comparable-company table for valuation sense-checking.
 - **Sensitivity analysis:** an IRR response surface across exit multiples and EBITDA growth assumptions.
 - **Scenario analysis:** a deterministic return envelope that communicates lower, expected, and higher outcomes.
+- **Gross to net:** management fee, hurdle, GP catch-up, carried interest and a flat tax on the LP's gain turn the gross deal return into a net-to-LP MOIC and IRR. Every term is a labelled user assumption.
+- **Multi-tranche debt:** up to six tranches, each with its own rate, amortisation and cash-sweep flag, repaid in priority order.
+- **SEC company data:** latest 10-K revenue, an EBITDA proxy (operating income + D&A), debt and cash from SEC EDGAR, with a link to each filing. Refresh with `SEC_USER_AGENT="Name email" node scripts/fetch-edgar.js MSFT ORCL` (the script declares a contact in the User-Agent and makes at most 4 requests a second, per SEC fair-access rules).
+- **Shareable links:** "Share link" saves every input in the page URL; opening the link restores them. Nothing is sent to a server.
+- **PDF memo:** "PDF memo" downloads an IC memo built in the browser (no third-party library).
 - **Diligence tracking:** an IC-prep checklist that distinguishes model outputs from facts that still need verification.
 
 The app is intentionally browser-only. There is no login, backend, analytics pipeline, native wrapper, or database. Assumptions are held in the page and can be changed without sending deal information to a server.
@@ -239,7 +244,7 @@ Treat the outputs as a structured first-pass conversation starter. Replace illus
 
 ## Privacy and data handling
 
-Rivet runs as static HTML, CSS, and JavaScript. It does not require an account and does not transmit entered assumptions to an application server. Do not enter confidential, material non-public, personally identifiable, or restricted client information into a public browser demo.
+Rivet runs as static HTML, CSS, and JavaScript. It does not require an account and does not transmit entered assumptions to an application server. Shared links carry the inputs in the URL itself, so anyone with the link can read them. The only network request the page makes is for its own `data/sec-companies.json` file. Do not enter confidential, material non-public, personally identifiable, or restricted client information into a public browser demo.
 
 Read [`PRIVACY.md`](PRIVACY.md) for the deployment data boundary and GDPR/CCPA-oriented privacy controls. Read [`SECURITY.md`](SECURITY.md) for security reporting and OSINT boundaries.
 
