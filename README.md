@@ -352,3 +352,16 @@ for contribution terms.
 ---
 
 Made with ❤️ in India by [Krishna Anubhav](https://github.com/heykav).
+
+## More from heykav
+
+Other things I have built, in the same spirit: each README says what the code does not do.
+
+<p align="center">
+<a href="https://github.com/heykav/vanna"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/vanna.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/vanna-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/vanna.svg" width="49%" alt="vanna"></picture></a>
+<a href="https://github.com/heykav/quantdeck"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/quantdeck.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/quantdeck-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/quantdeck.svg" width="49%" alt="quantdeck"></picture></a>
+<a href="https://github.com/heykav/volfit"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/volfit.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/volfit-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/volfit.svg" width="49%" alt="volfit"></picture></a>
+<a href="https://krishnaanubhav.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/krishnaanubhav-com.svg"><source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/krishnaanubhav-com-light.svg"><img src="https://raw.githubusercontent.com/heykav/heykav/main/assets/cards/krishnaanubhav-com.svg" width="49%" alt="krishnaanubhav.com"></picture></a>
+</p>
+
+<p align="center"><a href="https://github.com/heykav">github.com/heykav</a> · <a href="https://krishnaanubhav.com">krishnaanubhav.com</a> · <a href="https://krishnaanubhav.com/newsletter/">Newsletter</a></p>
