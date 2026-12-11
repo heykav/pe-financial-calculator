@@ -338,6 +338,13 @@ body{background:
 
 /* Phone width: stack the lower panels (they were squeezed side by side at 390px). */
 @media(max-width:720px){.bottom-grid{grid-template-columns:1fr}}
+/* Net returns & debt stack, SEC data */
+#workspaceContent .comp-table{overflow-x:auto;margin:10px 0 16px}
+#workspaceContent .comp-head,#workspaceContent .comp-row{grid-auto-flow:column;grid-template-columns:2fr;grid-auto-columns:minmax(64px,1fr);min-width:max-content}
+.tranche-row input{width:100%;min-width:0;background:#0f1113;border:1px solid #343a40;color:var(--text);padding:7px;font:11px var(--mono)}
+.tranche-row input[type=checkbox]{width:auto;justify-self:end}
+#workspaceContent h3{margin:20px 0 8px}
+#workspaceContent .sec-link,#workspaceContent .comp-row a{color:var(--kavy-gold-highlight)}
 .real-company{margin:0 0 14px}.real-company .panel-heading p{margin-left:0;color:var(--gold,#d6a84b)}
 .company-picker{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px}.company-picker .field{min-width:260px}.company-picker select{width:100%;background:none;border:0;outline:0;color:var(--text);font:13px var(--mono)}.company-picker select option{background:#18181b}
 .company-meta{font-size:11px;color:var(--muted);line-height:1.5;margin-bottom:10px}.company-meta a{color:var(--accent)}

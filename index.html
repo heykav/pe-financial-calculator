@@ -67,6 +67,8 @@
         <button class="nav-item" data-view="lbo"><span>⌁</span> LBO model <kbd>⌘2</kbd></button>
         <button class="nav-item" data-view="dcf"><span>◒</span> DCF analysis <kbd>⌘3</kbd></button>
         <button class="nav-item" data-view="returns"><span>↗</span> Returns bridge <kbd>⌘4</kbd></button>
+        <button class="nav-item" data-view="compare"><span>⇆</span> Scenario compare</button>
+        <button class="nav-item" data-view="funddebt"><span>%</span> Net returns &amp; debt</button>
         <p class="nav-label">REFERENCE</p>
         <button class="nav-item" data-view="comps"><span>▦</span> Comps library <span class="nav-badge">4</span></button>
         <button class="nav-item" data-view="sensitivity"><span>↗</span> Sensitivity lab</button>
@@ -92,7 +94,7 @@
       <div id="cockpitWorkspace">
       <header class="topbar">
         <div class="breadcrumb"><span class="terminal-prefix">Rivet://</span><span>DEAL ROOM</span><b>/</b><strong>PROJECT ATLAS</strong><span class="live-chip">● LIVE MODEL</span></div>
-        <div class="top-actions"><span class="save-state"><i class="save-light"></i> Saved just now</span><button class="command-trigger" aria-label="Show keyboard shortcuts">⌘ K <span>Shortcuts</span></button><button class="icon-button" aria-label="Notifications">♧<i></i></button><button class="icon-button" aria-label="Search">⌕</button><button class="button ghost" id="exportBtn">Export memo <span>↗</span></button></div>
+        <div class="top-actions"><span class="save-state"><i class="save-light"></i> Saved just now</span><button class="command-trigger" aria-label="Show keyboard shortcuts">⌘ K <span>Shortcuts</span></button><button class="icon-button" aria-label="Notifications">♧<i></i></button><button class="icon-button" aria-label="Search">⌕</button><button class="button ghost" id="shareBtn" type="button">Share link</button><button class="button ghost" id="excelBtn" type="button">Excel</button><button class="button ghost" id="exportBtn">PDF memo <span>↗</span></button></div>
       </header>
 
       <section class="page-head">
@@ -181,8 +183,10 @@
     </div>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite">Model recalculated <span>✓</span></div>
-  <script src="model.js?v=core-1"></script>
+  <script src="model.js?v=core-3"></script>
+  <script src="pdf.js?v=core-3"></script>
+  <script src="excel.js?v=core-3"></script>
   <script src="data/companies.js?v=snap-1"></script>
-  <script src="app.js?v=core-1"></script>
+  <script src="app.js?v=core-3"></script>
 </body>
 </html>
