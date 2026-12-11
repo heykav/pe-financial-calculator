@@ -85,6 +85,10 @@ net IRR               IRR of LP flows [-E, -fee, ..., -fee + LP net]
 
 Check: E 100, P 200, 1 year, 20% carry, 8% hurdle, full catch-up -> pref 8, catch-up 2, split 90 (GP 18): GP 20, LP 180, net MOIC 1.8x.
 
+## Scenario compare
+
+Each case runs the full `lbo()` (and `netReturns()` with the current fund terms) on its own inputs. A case with bad inputs shows its error and does not hide the others. IRR change is in percentage points versus the base case.
+
 ## Exit and attribution
 
 `Exit EV = EBITDA_h * exit multiple`; `Exit equity = max(0, Exit EV - (debt - cash))` (limited liability).

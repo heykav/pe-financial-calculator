@@ -472,6 +472,32 @@
   }
 
 
+  // ---------- Scenario compare ----------
+
+  /**
+   * Run several named cases through lbo() (and optionally netReturns) side by side.
+   * cases: {key: lboInput}; fund: netReturns options without equity/proceeds/hold, or null.
+   * A case that fails returns {key, error} instead of throwing, so one bad case never hides the others.
+   * Deltas are versus the first case (the reference).
+   */
+  function compareScenarios(cases, fund = null) {
+    const keys = Object.keys(cases || {});
+    if (!keys.length) throw new ModelError('Add at least one case to compare.', 'no_cases');
+    const rows = keys.map((key) => {
+      try {
+        const r = lbo(cases[key]);
+        const net = fund ? netReturns({ ...fund, equity: r.entryEquity, exitProceeds: r.exitEquity, hold: r.hold }) : null;
+        return { key, entryEquity: r.entryEquity, exitEquity: r.exitEquity, exitNetDebt: r.exitNetDebt, entryMultiple: r.entryMultiple, moic: r.moic, irr: r.irr, netMoic: net ? net.netMoic : null, netIrr: net ? net.netIrr : null, wipedOut: r.wipedOut, shortfall: r.shortfall };
+      } catch (error) {
+        if (!(error instanceof ModelError)) throw error;
+        return { key, error: error.message };
+      }
+    });
+    const ref = rows.find((r) => !r.error);
+    rows.forEach((r) => { if (!r.error && ref) { r.irrDelta = r.irr - ref.irr; r.moicDelta = r.moic - ref.moic; } });
+    return rows;
+  }
+
   // ---------- Input parsing / validation (UI layer contract) ----------
 
   const num = (v) => (typeof v === 'string' ? (v.trim() === '' ? NaN : Number(v)) : (typeof v === 'number' ? v : NaN));
@@ -549,5 +575,5 @@
     return { marketCap, ev: marketCap + netDebtMm };
   }
 
-  return { companyInputs, impliedEv, validateDeal, validateDcf, ModelError, npv, irr, moic, capm, wacc, gordonTerminalValue, exitMultipleTerminalValue, dcf, sourcesAndUses, operatingForecast, debtSchedule, debtStack, netReturns, encodeState, decodeState, lbo, returnsAttribution, sensitivity };
+  return { companyInputs, impliedEv, validateDeal, validateDcf, ModelError, npv, irr, moic, capm, wacc, gordonTerminalValue, exitMultipleTerminalValue, dcf, sourcesAndUses, operatingForecast, debtSchedule, debtStack, netReturns, compareScenarios, encodeState, decodeState, lbo, returnsAttribution, sensitivity };
 });
