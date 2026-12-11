@@ -7,10 +7,10 @@
 </picture>
 
 <p>
-<a href="https://heykav.github.io/pe-financial-calculator/"><img src="https://img.shields.io/badge/live-demo-00e5ff?style=for-the-badge&labelColor=05060d" alt="live: demo" /></a>
-<a href="https://github.com/heykav/pe-financial-calculator"><img src="https://img.shields.io/badge/built%20with-JavaScript-ff2bd6?style=for-the-badge&labelColor=05060d&logo=javascript" alt="built with: JavaScript" /></a>
-<a href="https://github.com/heykav/pe-financial-calculator/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-see%20LICENSE-7cff6b?style=for-the-badge&labelColor=05060d" alt="license: see LICENSE" /></a>
-<a href="https://github.com/heykav"><img src="https://img.shields.io/badge/more-heykav-e8f1ff?style=for-the-badge&labelColor=05060d" alt="more: heykav" /></a>
+<a href="https://heykav.github.io/pe-financial-calculator/"><img src="https://img.shields.io/badge/live-demo-00FF66?style=for-the-badge&labelColor=090A09" alt="live: demo" /></a>
+<a href="https://github.com/heykav/pe-financial-calculator"><img src="https://img.shields.io/badge/built%20with-JavaScript-B6FF2E?style=for-the-badge&labelColor=090A09&logo=javascript" alt="built with: JavaScript" /></a>
+<a href="https://github.com/heykav/pe-financial-calculator/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-see%20LICENSE-00FF66?style=for-the-badge&labelColor=090A09" alt="license: see LICENSE" /></a>
+<a href="https://github.com/heykav"><img src="https://img.shields.io/badge/more-heykav-F4F5F2?style=for-the-badge&labelColor=090A09" alt="more: heykav" /></a>
 </p>
 
 <sub><a href="#load-a-real-company">Load a real company</a> · <a href="#screenshots">Screenshots</a> · <a href="#how-the-numbers-flow">How the numbers flow</a> · <a href="#table-of-contents">Table of contents</a> · <a href="#why-rivet-exists">Why Rivet exists</a> · <a href="#web-only-product-boundary">Web-only product boundary</a> · <a href="#what-the-calculator-does">What the calculator does</a></sub>
