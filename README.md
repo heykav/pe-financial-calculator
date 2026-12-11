@@ -42,6 +42,7 @@ The **Load a real company** button fills the calculator from real 10-K filings. 
 - **Why a script:** `data.sec.gov` sends no CORS headers and requires a descriptive User-Agent, so the browser cannot call it. `node scripts/build-company-snapshot.js --contact "Your Name you@example.com"` builds the snapshot on a developer machine. The page's CSP stays `connect-src 'none'`; the app loads `data/companies.js`, generated from the JSON.
 - **Checks:** the mapper only uses named tags from one filing, reconciles total long-term debt to noncurrent plus current portion, and refuses ambiguous D&A. The script then re-reads each 10-K document and requires every figure to appear in its text. A company that fails is left out and listed in the panel (this run: CSCO and NVDA).
 - **What fills in:** EBITDA (operating income plus D&A, unadjusted), last reported revenue growth and EBITDA margin. **What does not come from filings:** the purchase price. It is a placeholder of 8.2x EBITDA until you type a share price you looked up, which gives market cap plus filing net debt. Forecast rows repeat the last reported growth and margin; they are not forecasts.
+- **Refreshing the figures:** run `node scripts/build-company-snapshot.js --contact "Your Name you@example.com"` (SEC requires a contact in the User-Agent; the script stays under SEC's rate limit), review the diff of `data/companies.json` and `data/companies.js`, then commit both.
 - Debt excludes lease liabilities; cash includes only current marketable securities or short-term investments. Returns stay illustrative and gross.
 
 ## Screenshots
@@ -133,7 +134,6 @@ Rivet is a practical **finance calculator** and underwriting workspace for:
 - **Scenario analysis:** a deterministic return envelope that communicates lower, expected, and higher outcomes.
 - **Gross to net:** management fee, hurdle, GP catch-up, carried interest and a flat tax on the LP's gain turn the gross deal return into a net-to-LP MOIC and IRR. Every term is a labelled user assumption.
 - **Multi-tranche debt:** up to six tranches, each with its own rate, amortisation and cash-sweep flag, repaid in priority order.
-- **SEC company data:** latest 10-K revenue, an EBITDA proxy (operating income + D&A), debt and cash from SEC EDGAR, with a link to each filing. Refresh with `SEC_USER_AGENT="Name email" node scripts/fetch-edgar.js MSFT ORCL` (the script declares a contact in the User-Agent and makes at most 4 requests a second, per SEC fair-access rules).
 - **Shareable links:** "Share link" saves every input in the page URL; opening the link restores them. Nothing is sent to a server.
 - **PDF memo:** "PDF memo" downloads an IC memo built in the browser (no third-party library).
 - **Diligence tracking:** an IC-prep checklist that distinguishes model outputs from facts that still need verification.
@@ -260,7 +260,7 @@ Treat the outputs as a structured first-pass conversation starter. Replace illus
 
 ## Privacy and data handling
 
-Rivet runs as static HTML, CSS, and JavaScript. It does not require an account and does not transmit entered assumptions to an application server. Shared links carry the inputs in the URL itself, so anyone with the link can read them. The only network request the page makes is for its own `data/sec-companies.json` file. Do not enter confidential, material non-public, personally identifiable, or restricted client information into a public browser demo.
+Rivet runs as static HTML, CSS, and JavaScript. It does not require an account and does not transmit entered assumptions to an application server. Shared links carry the inputs in the URL itself, so anyone with the link can read them. Do not enter confidential, material non-public, personally identifiable, or restricted client information into a public browser demo.
 
 Read [`PRIVACY.md`](PRIVACY.md) for the deployment data boundary and GDPR/CCPA-oriented privacy controls. Read [`SECURITY.md`](SECURITY.md) for security reporting and OSINT boundaries.
 

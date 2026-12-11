@@ -85,11 +85,6 @@ net IRR               IRR of LP flows [-E, -fee, ..., -fee + LP net]
 
 Check: E 100, P 200, 1 year, 20% carry, 8% hurdle, full catch-up -> pref 8, catch-up 2, split 90 (GP 18): GP 20, LP 180, net MOIC 1.8x.
 
-## SEC company data
-
-`scripts/fetch-edgar.js` reads the SEC XBRL companyfacts API (data.sec.gov) and writes `data/sec-companies.json`.
-Only full-year values from 10-K filings are used. EBITDA is a proxy: `OperatingIncomeLoss + DepreciationDepletionAndAmortization` (or `DepreciationAndAmortization`), only when both share the same period end. Each figure keeps its concept, period, form, accession number and filed date, and the app links to the filing.
-
 ## Exit and attribution
 
 `Exit EV = EBITDA_h * exit multiple`; `Exit equity = max(0, Exit EV - (debt - cash))` (limited liability).

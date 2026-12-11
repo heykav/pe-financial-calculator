@@ -94,17 +94,3 @@ test('PDF writer: valid header, correct xref offsets, escaping, pagination', () 
   entries.forEach((e, i) => assert.ok(pdf.slice(Number(e.slice(0, 10))).startsWith(`${i + 1} 0 obj`)));
 });
 
-test('EDGAR summarize: picks latest full-year 10-K values and keeps sources', () => {
-  const E = require('../edgar.js');
-  const row = (val, start, end, fy, form = '10-K', fp = 'FY', accn = 'a', filed = '2025-02-01') => ({ val, start, end, fy, form, fp, accn, filed });
-  const facts = { cik: 1234, entityName: 'Example Co', facts: { 'us-gaap': {
-    Revenues: { units: { USD: [row(900e6, '2023-01-01', '2023-12-31', 2023), row(1000e6, '2024-01-01', '2024-12-31', 2024), row(260e6, '2024-10-01', '2024-12-31', 2024, '10-Q', 'Q4')] } },
-    OperatingIncomeLoss: { units: { USD: [row(150e6, '2024-01-01', '2024-12-31', 2024)] } },
-    DepreciationDepletionAndAmortization: { units: { USD: [row(50e6, '2024-01-01', '2024-12-31', 2024)] } },
-    LongTermDebt: { units: { USD: [{ val: 300e6, end: '2024-12-31', fy: 2024, form: '10-K', fp: 'FY', accn: 'a', filed: '2025-02-01' }] } }
-  } } };
-  const s = E.summarize(facts);
-  assert.equal(s.cik, '0000001234'); assert.equal(s.revenue, 1000); assert.equal(s.ebitda, 200); assert.equal(s.debt, 300);
-  assert.equal(s.cash, null); assert.equal(s.sources.revenue.concept, 'Revenues');
-  assert.ok(s.sourceUrl.endsWith('CIK0000001234.json'));
-});

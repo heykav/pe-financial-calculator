@@ -30,7 +30,6 @@ const debtState = { enabled: false, tranches: [
   { name: 'Term loan B', amount: '100', rate: '8.75', amortPct: '1', sweep: true },
   { name: 'Senior notes', amount: '44', rate: '10', amortPct: '0', sweep: false }
 ] };
-let secData = null;
 const workspaceData = {
   lbo: {
     title: 'LBO model',
@@ -53,7 +52,6 @@ const workspaceData = {
   html: `<div class="workspace-help"><strong>Beginner tip</strong><span>Compare EV / EBITDA first. It tells you how many years of current profit the purchase price represents. These rows are examples, not live market data.</span></div><div class="comps-toolbar"><input id="compsFilter" placeholder="⌕ Filter illustrative companies" aria-label="Filter companies" /><span class="gold mono">ILLUSTRATIVE · NOT MARKET DATA</span></div><div class="comp-table"><div class="comp-head"><span>Company</span><span>EV</span><span>EV / Revenue</span><span>EV / EBITDA</span><span>NTM growth</span></div>${[['Atlas peer A','$1,240','3.1x','11.8x','14.2%'],['Atlas peer B','$860','2.6x','9.4x','11.7%'],['Atlas peer C','$2,410','4.2x','13.1x','18.6%'],['Selected case','$425','2.1x','8.2x','12.0%']].map((r,i)=>`<div class="comp-row ${i===3?'selected-row':''}"><span ${i===3?'data-comp-name':''}>${r[0]}</span><b ${i===3?'data-comp-ev':''}>${r[1]}</b><b>${r[2]}</b><b ${i===3?'data-comp-multiple':''}>${r[3]}</b><b class="${i===3?'gold':''}" ${i===3?'data-comp-growth':''}>${r[4]}</b></div>`).join('')}</div><div class="sanity-card"><strong>Valuation sanity check</strong><span id="compsSanity">—</span><small>Illustrative peer median EV / EBITDA vs active-case entry multiple; not a market conclusion.</small></div>`
   },
   funddebt: { title: 'Net returns & debt stack', description: 'Turn the gross deal return into what the investor keeps, and model several loans at once.', html: '' },
-  sec: { title: 'SEC company data', description: 'Annual figures for public companies, pulled from SEC EDGAR filings.', html: '' },
   sensitivity: {
     title: 'Sensitivity lab',
   description: 'Change two assumptions at once and see where the return becomes stronger or weaker.',
@@ -171,7 +169,6 @@ function openWorkspace(view) {
     workspaceHtml = `<div class="workspace-help"><strong>Think of these as three stories</strong><span>Base is your expected plan. Downside shows what happens if the plan disappoints. Upside shows what happens if execution is stronger.</span></div><div class="assumption-list">${Object.entries(caseLabels).map(([key, label]) => `<button type="button" class="assumption-row ${key === activeCase ? 'active' : ''}" data-assumption-case="${escapeHtml(key)}"><span class="status-dot ${key === activeCase ? '' : 'muted-dot'}"></span><div><strong>${escapeHtml(label.name)} / linked case</strong><small>${escapeHtml(label.description)}</small></div><b>${key === activeCase ? 'ACTIVE' : 'LOAD'}</b></button>`).join('')}</div><button class="button primary" id="newCaseBtn">＋ Copy active case</button><p class="workspace-note">Cases are stored locally in this page only. Copy creates a browser-session case; there is no backend persistence.</p>`;
   }
   if (view === 'funddebt') workspaceHtml = fundDebtHtml();
-  if (view === 'sec') { workspaceHtml = secHtml(); if (!secData) loadSec().then(() => { if (!$('secondaryWorkspace').hidden && $('workspaceTitle').textContent === data.title) openWorkspace('sec'); }); }
   $('workspaceContent').innerHTML = workspaceHtml;
   updateWorkspaceMetrics();
   const filter = $('workspaceContent').querySelector('.comps-toolbar input');
@@ -566,19 +563,6 @@ function fundDebtHtml() {
   <div id="fundDebtOut"></div>`;
 }
 
-function secHtml() {
-  if (!secData) return '<p class="workspace-note">Loading SEC data…</p>';
-  if (secData.error || !secData.companies?.length) return `<div class="workspace-help"><strong>No SEC data file yet</strong><span>Run <code>SEC_USER_AGENT="Name email" node scripts/fetch-edgar.js MSFT ORCL</code> to create data/sec-companies.json from SEC EDGAR. Browsers cannot call SEC directly, so the app reads that file.</span></div>`;
-  const filing = (src, cik) => src ? `<a href="https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${escapeHtml(src.accn.replace(/-/g, ''))}/" target="_blank" rel="noopener">${escapeHtml(src.form)} filed ${escapeHtml(src.filed)}</a>` : 'not reported';
-  return `<div class="workspace-help"><strong>Public company figures from SEC EDGAR</strong><span>Latest full-year 10-K values from the SEC XBRL API, retrieved ${escapeHtml(secData.retrievedAt.slice(0, 10))}. EBITDA here is a proxy: operating income + depreciation and amortisation, as reported. Market value is not in filings, so "Use EBITDA" sets only the profit field.</span></div>
-  <div class="comp-table"><div class="comp-head"><span>Company</span><b>FY end</b><b>Revenue</b><b>EBITDA*</b><b>Debt</b><b>Cash</b><b>Source</b><b></b></div>${secData.companies.map((c, i) => `<div class="comp-row"><span>${escapeHtml(c.ticker)} · ${escapeHtml(c.name)}</span><b>${escapeHtml(c.periodEnd || '—')}</b><b>${money(c.revenue)}</b><b>${money(c.ebitda)}</b><b>${money(c.debt)}</b><b>${money(c.cash)}</b><b>${filing(c.sources.operatingIncome || c.sources.revenue, c.cik)}</b><b>${c.ebitda > 0 ? `<button type="button" class="button mini" data-sec-use="${i}">Use EBITDA</button>` : ''}</b></div>`).join('')}</div>
-  <p class="workspace-note">USD millions. Source: ${escapeHtml(secData.source)}. Check every figure against the filing before relying on it.</p>`;
-}
-
-function loadSec() {
-  if (secData) return Promise.resolve();
-  return fetch('data/sec-companies.json', { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))).then((d) => { secData = d; }).catch(() => { secData = { error: true }; });
-}
 
 function shareState() {
   saveCase();
@@ -664,7 +648,6 @@ $('workspaceContent').addEventListener('click', (event) => {
   const t = event.target;
   if (t.id === 'addTranche' && debtState.tranches.length < 6) { debtState.tranches.push({ name: `Tranche ${debtState.tranches.length + 1}`, amount: '0', rate: '9', amortPct: '0', sweep: true }); openWorkspace('funddebt'); calculate(); }
   if (t.dataset.trDel !== undefined && debtState.tranches.length > 1) { debtState.tranches.splice(Number(t.dataset.trDel), 1); openWorkspace('funddebt'); calculate(); }
-  if (t.dataset.secUse !== undefined) { const c = secData.companies[Number(t.dataset.secUse)]; $('ebitda').value = c.ebitda.toFixed(1); calculate(); showToast(`EBITDA set to ${c.ticker} FY ${c.periodEnd}: set price and debt yourself`); }
 });
 $('downloadBtn').addEventListener('click', () => {
   if (!currentModel) { showToast('Fix the highlighted inputs before exporting'); return; }
